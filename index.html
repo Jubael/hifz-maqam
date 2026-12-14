@@ -241,6 +241,7 @@ body.focus main{grid-template-columns:minmax(0,1fr)}body.focus.maq aside{display
     <summary>Gap, words and translation</summary>
     <label for="gap">Gap for your turn</label>
     <select id="gap"><option value="1">Same length as his ayah</option><option value="1.25">A bit longer</option><option value="1.6">Much longer</option></select>
+    <label class="chk"><input type="checkbox" id="ready"> Wait for me before my turn (press Ready)</label>
     <label for="hide">Words on screen</label>
     <select id="hide"><option value="show">Show all words</option><option value="first">First word only (a cue)</option><option value="hide">Hide all</option></select>
     <label class="chk"><input type="checkbox" id="tj"> Tajweed colours</label>
@@ -293,7 +294,7 @@ body.focus main{grid-template-columns:minmax(0,1fr)}body.focus.maq aside{display
 const $=s=>document.querySelector(s);
 const load=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch{return d}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
-const S=Object.assign({surah:1,from:1,to:7,reps:3,mode:'echo',gap:'1',hide:'show',tonic:0,trans:0,link:false,ayah:1,tech:'3x3',tj:true,tr:'',goal:500,focus:true,mins:10,intent:'mem',mtech:'phrase',rcue:false,pos:{},hab:{n:1,ramp:0,max:5,since:''},revPages:2},load('hm-settings',{}));
+const S=Object.assign({surah:1,from:1,to:7,reps:3,mode:'echo',gap:'1',hide:'show',tonic:0,trans:0,link:false,ayah:1,tech:'3x3',tj:true,tr:'',goal:500,focus:true,mins:10,intent:'mem',mtech:'phrase',rcue:false,pos:{},hab:{n:1,ramp:0,max:5,since:''},revPages:2,ready:true},load('hm-settings',{}));
 const persist=()=>save('hm-settings',S);
 const pad=n=>String(n).padStart(3,'0');
 const dstr=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -446,6 +447,10 @@ function play(buf,run,off=0,len){return new Promise(res=>{const c=ac(),src=c.cre
 function wait(sec,run){return new Promise(res=>{const id=setTimeout(fin,sec*1000);function fin(){clearTimeout(id);yourWait=false;$('#done').hidden=true;res()}run.cancel=fin})}
 // your turn: like wait, but you can end it early with the Done button or Space
 function yourTurn(sec,run){const p=wait(sec,run);yourWait=true;$('#done').hidden=false;return p}
+// wait for you to press Ready (or Space) before your turn starts
+function readyGate(run,label){if(!S.ready||run.stop)return Promise.resolve();
+  return new Promise(res=>{const b=$('#done');function fin(){yourWait=false;b.hidden=true;b.textContent='Done, next (Space)';res()}run.cancel=fin;
+    setPhase('you','Your turn next · '+label);yourWait=true;b.textContent='Ready, my turn (Space)';b.hidden=false})}
 function endTurn(){if(running&&yourWait&&running.cancel)running.cancel()}
 $('#done').onclick=endTurn;
 document.addEventListener('keydown',e=>{if(e.code==='Space'&&yourWait&&!/INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName)){e.preventDefault();endTurn()}});
@@ -482,12 +487,12 @@ async function turn(run,st){
   if(st.k==='master'){for(let i=1;i<=MAXTRY;i++){if(run.stop)return;
       await turn(run,{k:'echo',a:st.a,label:'whole ayah · try '+i+(mic?' · aim for '+MASTER+'%':'')});
       if(!mic&&i>=2)return;if(mic&&lastScore>=MASTER){setPhase('idle','Tune matched: '+lastScore+'%');await wait(1.2,run);return}}return}
-  if(st.k==='test'){revealed=false;await showAyah(st.a,st.cover??(S.hide==='show'?'first':S.hide));trail=[];
+  if(st.k==='test'){revealed=false;await showAyah(st.a,st.cover??(S.hide==='show'?'first':S.hide));await readyGate(run,st.label);if(run.stop)return;trail=[];
     setPhase('you','Your turn: recite from memory · '+st.label);t0=ac().currentTime-off;await yourTurn(len*Number(S.gap)*1.5,run);if(run.stop)return;
     score();feedback(off,end,'test',st.a);if(!st.p)bump(S.surah+':'+st.a,'m');revealed=true;await showAyah(st.a);trail=[];setPhase('him','Check with him · '+st.label);await play(ref.buf,run,off,len);revealed=false;
     if(st.mark&&!run.stop)await askMark(run,st.a);return}
   revealed=false;await showAyah(st.a,st.cover??null);trail=[];setPhase('him','Hani ar-Rifa\'i · '+st.label);await play(ref.buf,run,off,len);if(run.stop)return;
-  if(st.k==='echo'){trail=[];setPhase('you','Your turn: repeat · '+st.label);t0=ac().currentTime-off;await yourTurn(len*Number(S.gap)*1.15,run);if(run.stop)return;score();feedback(off,end,'echo',st.a);if(!st.p)bump(S.surah+':'+st.a,'r')}
+  if(st.k==='echo'){await readyGate(run,st.label);if(run.stop)return;trail=[];setPhase('you','Your turn: repeat · '+st.label);t0=ac().currentTime-off;await yourTurn(len*Number(S.gap)*1.15,run);if(run.stop)return;score();feedback(off,end,'echo',st.a);if(!st.p)bump(S.surah+':'+st.a,'r')}
   else await wait(0.5,run);
 }
 function planFor(a){
@@ -736,7 +741,7 @@ const num=(id,k,min)=>{$(id).value=S[k];$(id).onchange=e=>{let v=Math.max(min,pa
   S[k]=v;if(k==='from'&&S.to<v)S.to=v;if(k==='to'&&S.from>v)S.from=v;$('#from').value=S.from;$('#to').value=S.to;
   if(k==='from'){stopAll();revealed=false;showAyah(v,null)}persist()}};
 num('#from','from',1);num('#to','to',1);num('#reps','reps',1);
-$('#gap').value=S.gap;$('#gap').onchange=e=>{S.gap=e.target.value;persist()};
+$('#ready').checked=S.ready;$('#ready').onchange=e=>{S.ready=e.target.checked;persist()};$('#gap').value=S.gap;$('#gap').onchange=e=>{S.gap=e.target.value;persist()};
 $('#hide').value=S.hide;$('#hide').onchange=e=>{S.hide=e.target.value;revealed=false;persist();showAyah(S.ayah)};
 $('#tj').checked=S.tj;$('#tj').onchange=e=>{S.tj=e.target.checked;persist();legend();showAyah(S.ayah)};
 $('#trsel').value=S.tr;$('#trsel').onchange=e=>{S.tr=e.target.value;persist();showAyah(S.ayah)};
