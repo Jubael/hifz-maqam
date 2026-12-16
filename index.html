@@ -159,6 +159,9 @@ body.focus main{grid-template-columns:minmax(0,1fr)}body.focus.maq aside{display
 .err{color:var(--hot);font-weight:600}
 .err:empty{display:none}
 .small{font-size:13px;color:var(--mut)}
+.coach{display:grid;gap:6px;border:2px solid var(--hot);border-radius:14px;padding:12px 14px;background:#ffffff06}
+.coach .ct{font-size:13px;color:#8e9792;text-transform:uppercase;letter-spacing:.06em}.coach b{font-size:19px}.coach .why{color:#c2c8c3;font-size:15px}
+.coach .cb{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}.coach .cb .do{border-color:var(--hot);color:var(--hot);font-weight:700}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
@@ -167,6 +170,8 @@ body.focus main{grid-template-columns:minmax(0,1fr)}body.focus.maq aside{display
 <h1>Hifz with Hijaz</h1>
 <p>Hani ar-Rifa'i recites one ayah. You repeat it. The chart draws his tune and your tune on the notes of maqam Hijaz, so you learn the words and the melody together.</p>
 <div class="today">
+  <div class="coach" id="coach" aria-live="polite"><span class="ct">Your coach says</span><b id="coachT">…</b><span class="why" id="coachW"></span>
+    <div class="cb"><button class="do" id="coachGo">Do it</button><button id="coachCopy">Copy my results for Claude</button></div></div>
   <div class="intents" id="intents" role="group" aria-label="What do you want to do today?">
     <button data-i="mem"><b>Memorise</b><span>Learn new ayahs with his tune</span></button>
     <button data-i="rev"><b>Revise <em id="duebadge"></em></b><span>Test what you know, then check</span></button>
@@ -467,7 +472,7 @@ function score(){
     if(best<1e9){cnt++;if(best<70)ok++}}
   const m=cnt?Math.round(100*ok/cnt):0,h=Math.round(100*on/trail.length);
   $('#sm').textContent=m+'%';$('#sh').textContent=h+'%';
-  $('#last').textContent='(last try on ayah '+S.ayah+')';lastScore=m;return m;
+  $('#last').textContent='(last try on ayah '+S.ayah+')';lastScore=m;if(sess&&running)logEv({k:'tune',t:sess.kind,s:S.surah,a:S.ayah,v:m});return m;
 }
 let lastScore=0;
 
@@ -522,7 +527,7 @@ function planFor(a){
 let sess=null,tick=null;
 async function start(o={}){
   stopAll();ac();const run={stop:false};running=run;$('#sum').textContent='';
-  sess={n:0,ayahs:0,t:Date.now(),deadline:o.deadline||0,first:o.list?o.list[0]:o.from??S.from,miss:[],right:0};startTimer();
+  sess={kind:o.kind||(S.intent==='rev'?'rev':S.intent==='maq'?'maq':'new'),n:0,ayahs:0,t:Date.now(),deadline:o.deadline||0,first:o.list?o.list[0]:o.from??S.from,miss:[],right:0};startTimer();
   if(!mic)nextStep('press Mic on so the chart can draw your voice.');else nextStep('recite when it says "Your turn".');
   try{
     const s=sur(),to=Math.min(o.to??S.to,s?s.numberOfAyahs:S.to);
@@ -540,12 +545,12 @@ function startTimer(){stopTimer();if(!sess.deadline)return;const el=$('#timer');
   const f=()=>{const ms=sess.deadline-Date.now();el.textContent=ms>0?Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+' left':'Time is up: finishing this ayah'};f();tick=setInterval(f,1000)}
 function stopTimer(){clearInterval(tick);tick=null;$('#timer').hidden=true}
 function finish(why,o){
-  const m=Math.max(1,Math.round((Date.now()-sess.t)/60000)),n=sess.n,ay=sess.ayahs;stopAll();stopTimer();setPhase('idle','Done. Well done.');
+  const m=Math.max(1,Math.round((Date.now()-sess.t)/60000)),n=sess.n,ay=sess.ayahs;logEv({k:'min',t:sess.kind,v:m});stopAll();stopTimer();setPhase('idle','Done. Well done.');
   $('#sum').innerHTML=`<b>${why==='time'?'Time is up. Good stop.':'Session done.'}</b><br>${ay} ayah${ay==1?'':'s'} and ${n} recitation${n==1?'':'s'} in ${m} min. ${why==='time'?'Next time you start right where you stopped.':''}${sess.miss.length?`<br>Mistakes on ayah ${sess.miss.join(', ')}. ${S.intent==='rev'?'They are in your weak words now.':'Practise '+(sess.miss.length>1?'them':'it')+' again.'}`:S.intent==='rev'&&sess.right?'<br>No mistakes. Excellent.':''}`;
   o.end&&o.end(why);renderToday();nextStep(why==='time'?'take a break. Come back tomorrow, or press Start again for more.':'press Start for the next part.');
 }
 $('#start').onclick=()=>start();
-$('#stop').onclick=stopAll;
+$('#stop').onclick=()=>{if(sess&&running)logEv({k:'min',t:sess.kind,v:Math.max(1,Math.round((Date.now()-sess.t)/60000))});stopAll();renderToday()};
 $('#hear').onclick=async()=>{stopAll();const run={stop:false};running=run;try{await loadRef(S.ayah);revealed=false;await showAyah(S.ayah,null);setPhase('him','Hani ar-Rifa\'i');await play(ref.buf,run)}catch(e){$('#err').textContent=e.message}if(running===run)stopAll()};
 const step=d=>{const s=sur(),n=s?s.numberOfAyahs:286,a=Math.min(n,Math.max(1,S.ayah+d));stopAll();revealed=false;showAyah(a,null);loadRef(a).then(()=>setPhase('idle','Ready')).catch(e=>$('#err').textContent=e.message)};
 $('#prev').onclick=()=>step(-1);$('#nexta').onclick=()=>step(1);
@@ -864,7 +869,7 @@ function spotTest(){if(!REV.length)return;
   const a0=weakA.length&&Math.random()<0.5?weakA[Math.floor(Math.random()*weakA.length)]:r.a1+Math.floor(Math.random()*Math.max(1,r.a2-r.a1-1));
   if(S.intent!=='rev')setIntent('rev');if(r.s!==S.surah)pickSurah(r.s);
   const N=sur().numberOfAyahs,list=[];for(let a=a0;a<=Math.min(N,a0+2);a++)list.push(a);
-  start({list,plan:a=>a===a0?[{k:'listen',a,p:[0,2.5],cover:'first',label:'spot test · he starts it'},{k:'test',a,cover:'first',mark:true,label:'spot test · you carry on'}]
+  start({kind:'spot',list,plan:a=>a===a0?[{k:'listen',a,p:[0,2.5],cover:'first',label:'spot test · he starts it'},{k:'test',a,cover:'first',mark:true,label:'spot test · you carry on'}]
       :[{k:'test',a,cover:'hide',mark:true,label:'spot test · next ayah'}],
     end:why=>{if(why!=='end')return;const m=sess.miss.length,t=m+sess.right;
       if(m){REV.filter(u=>u.s===r.s&&sess.miss.some(a=>a>=u.a1&&a<=u.a2)).forEach(u=>{u.ivl=1;if(u.due>addDays(1))u.due=addDays(1)});saveRev();renderRev()}
@@ -899,7 +904,7 @@ function renderToday(){
     x+=habHTML()}
   else if(S.intent==='rev'){const n=TQ.q.length?TQ.q[0].s:S.surah,w=weakIn(n);
     x=(REV.length?'':'<button class="spot" data-q="setup">Set up what I know</button>')+(w.length?`<button class="drill" data-s="${n}">First drill the ${w.length} weak ayah${w.length>1?'s':''} in ${esc(sname(n))}</button>`:'')+(REV.length?'<button class="spot" data-q="spot">Spot test: a random ayah, like a teacher</button>':'')}
-  $('#todayX').innerHTML=x;
+  $('#todayX').innerHTML=x;renderCoach();
 }
 function setIntent(i){
   if(running)stopAll();
@@ -918,8 +923,8 @@ function askMark(run,a){return new Promise(res=>{
   $('#sum').innerHTML=`<b>Ayah ${a}: did you recite it right?</b><div class="mark"><button data-k="1">Right (1)</button><button class="bad" data-k="2">Mistake (2)</button></div>`;
   setPhase('you','Mark ayah '+a);
   const end=()=>{document.removeEventListener('keydown',kd);$('#sum').onclick=null;$('#sum').textContent='';res()};
-  const right=()=>{sess.right++;weakRight(key);end()};
-  const mistake=()=>{sess.miss.push(a);const c=CNT[key]||(CNT[key]={m:0,r:0,d:[]});c.x=(c.x||0)+1;save('hm-count',CNT);
+  const right=()=>{sess.right++;logEv({k:sess.kind,s:S.surah,a,ok:1});weakRight(key);end()};
+  const mistake=()=>{sess.miss.push(a);logEv({k:sess.kind,s:S.surah,a,ok:0});const c=CNT[key]||(CNT[key]={m:0,r:0,d:[]});c.x=(c.x||0)+1;save('hm-count',CNT);
     const w=tjSplit((TEXT[S.surah]||[])[a-1]||'').map(strip);if(!w.length){weakAdd(key,[]);return end()}
     picking=true;setPhase('you','Tap the word you got wrong');
     $('#sum').innerHTML=`<b>Which word did you get wrong?</b><br>Tap one or more, then press Done (Enter).<div class="wpick">${w.map((x,i)=>`<button data-w="${i}">${esc(x)}</button>`).join('')}</div><div class="mark"><button data-d="1">Done (Enter)</button><button data-d="1" data-n="1">Not sure which word</button></div>`};
@@ -951,7 +956,7 @@ $('#weak').onclick=e=>{const b=e.target.closest('button');if(b){drillWeak(+b.dat
 // drill: hear it with the weak words marked, repeat twice, then recite from memory and mark it
 const drillPlan=a=>[{k:'listen',a,label:'weak ayah · listen'},{k:'echo',a,label:'weak ayah · repeat 1 of 2'},{k:'echo',a,label:'weak ayah · repeat 2 of 2'},{k:'test',a,cover:'hide',mark:true,label:'weak ayah · from memory'}];
 function drillWeak(n){const list=weakIn(n);if(!list.length)return;if(S.surah!==n)pickSurah(n);
-  start({list,plan:drillPlan,deadline:Date.now()+S.mins*60000,end:()=>{renderToday();renderWeak()}})}
+  start({kind:'drill',list,plan:drillPlan,deadline:Date.now()+S.mins*60000,end:()=>{renderToday();renderWeak()}})}
 
 // ---------- daily habit: new ayahs a day, with an optional slow ramp ----------
 let HAB=load('hm-hab',{}); // date -> {n: new ayahs learnt, g: goal that day}
@@ -972,6 +977,57 @@ function habHTML(){const h=S.hab,g=habGoal(),dn=habDone(),st=habStreak(),pc=Math
 $('#todayX').onchange=e=>{const k=e.target.dataset.h;if(!k)return;S.hab[k]=+e.target.value;S.hab.since=today();if(S.hab.max<S.hab.n)S.hab.max=S.hab.n;persist();renderToday()};
 $('#todayX').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.classList.contains('drill'))drillWeak(+b.dataset.s);else if(b.dataset.q==='spot')spotTest();else if(b.dataset.q==='setup')openSetup();else if(b.dataset.q==='skiprec'){S.recentDone=today();persist();renderToday()}};
 
+// ---------- coach: reads your results and gives ONE next thing to do ----------
+let LOG=load('hm-log',[]); // {d,k,s,a,ok} right/mistake · {d,k:'tune',t,s,a,v} tune % · {d,k:'min',t,v} minutes
+function logEv(e){e.d=today();LOG.push(e);if(LOG.length>3000)LOG=LOG.slice(-3000);save('hm-log',LOG)}
+const age=d=>-dayDiff(d);
+const marks=(kinds,days)=>LOG.filter(e=>'ok' in e&&kinds.includes(e.k)&&age(e.d)<days);
+function tuneBy(days){const m={};LOG.filter(e=>e.k==='tune'&&age(e.d)<days).forEach(e=>{const k=e.s+':'+e.a;(m[k]=m[k]||[]).push(e.v)});
+  return Object.entries(m).map(([k,v])=>({k,avg:v.reduce((x,y)=>x+y,0)/v.length,n:v.length}))}
+const didToday=k=>LOG.some(e=>e.k===k&&'ok' in e&&e.d===today());
+function coach(){
+  const rc=S.recentDone===today()?[]:recentFor(S.surah),g=habGoal(),dn=habDone();
+  const rm=marks(['recent'],3),miss=rm.filter(e=>!e.ok).length,rate=rm.length?miss/rm.length:0;
+  const W={};Object.keys(WEAK).forEach(k=>{const n=+k.split(':')[0];W[n]=(W[n]||0)+1});
+  const wn=Object.keys(W).map(Number).sort((x,y)=>W[y]-W[x])[0];
+  const TQ=todayQueue();
+  if(rc.length)return{t:'Recite your '+rc.length+' recent ayah'+(rc.length>1?'s':'')+' from memory.',w:'Yesterday\'s ayahs first. Testing them after a night\'s sleep is what makes them stay. Then the app moves on to your new ayah.',go:'mem'};
+  if(rm.length>=4&&rate>=0.3&&dn<g)return{t:'No new ayah today. Fix the recent ones first.',w:`You got ${miss} of ${rm.length} recent ayahs wrong in the last 3 days. A teacher would not give you a new lesson yet. Drill them until they are clean.`,go:wn?'drill:'+wn:'mem'};
+  if(wn&&W[wn]>=3)return{t:'Drill your '+W[wn]+' weak ayahs in '+sname(wn)+'.',w:'Weak words get stronger fast when you fix them the same day. You need 3 right in a row on each.',go:'drill:'+wn};
+  if(TQ.q.length&&!didToday('rev'))return{t:'Revise today\'s '+(TQ.load<0.95?'half page':Math.round(TQ.load)+' page'+(Math.round(TQ.load)>1?'s':''))+': '+uname(TQ.q[0])+(TQ.q.length>1?' and '+(TQ.q.length-1)+' more':'')+'.',w:'Old surahs fade if you only learn new ones. This is your daily revision.',go:'rev'};
+  if(dn<g)return{t:'Learn '+(g-dn)+' new ayah'+(g-dn>1?'s':'')+': '+sname(S.surah)+' from ayah '+S.ayah+'.',w:'That is today\'s goal. Small and daily beats a lot once a week.',go:'mem'};
+  const tb=tuneBy(7).filter(x=>x.n>=2).sort((x,y)=>x.avg-y.avg),ta=tb.length?tb.reduce((x,y)=>x+y.avg,0)/tb.length:100;
+  if(tb.length>=3&&ta<55&&!LOG.some(e=>e.k==='min'&&e.t==='maq'&&e.d===today())){const [n,a]=tb[0].k.split(':').map(Number);
+    return{t:'5 minutes of Maqam only on '+sname(n)+', ayah '+a+'.',w:`Your words are coming, your tune is not there yet (about ${Math.round(ta)}% this week). This ayah has your lowest tune score (${Math.round(tb[0].avg)}%).`,go:'maq:'+n+':'+a}}
+  const wk=marks(['recent'],7);
+  if(wk.length>=7&&wk.every(e=>e.ok)&&habStreak()>=7&&S.hab.n<10)return{t:'You are ready for more: '+(S.hab.n+1)+' new ayahs a day.',w:'7 days in a row, and every recent ayah right this week. Your memory can take a bit more.',go:'up'};
+  return{t:'Done for today. Well done.',w:REV.length?'If you want more: a spot test, like a teacher picking a random ayah.':'Come back tomorrow. Your recent ayahs will be waiting.',go:REV.length?'spot':''}}
+function renderCoach(){const c=coach();$('#coachT').textContent=c.t;$('#coachW').textContent=c.w;$('#coachGo').hidden=!c.go;
+  $('#coachGo').textContent=c.go==='up'?'Yes, raise it':c.go==='spot'?'Spot test':'Do it';$('#coachGo').dataset.go=c.go}
+$('#coachGo').onclick=()=>{const g=$('#coachGo').dataset.go||'';
+  if(g==='mem'||g==='rev'){if(S.intent!==g)setIntent(g);$('#go').click()}
+  else if(g.startsWith('drill:'))drillWeak(+g.split(':')[1]);
+  else if(g.startsWith('maq:')){const [,n,a]=g.split(':').map(Number);setIntent('maq');if(S.surah!==n)pickSurah(n,a);else{S.ayah=a;showAyah(a,null)}persist();$('#go').click()}
+  else if(g==='spot'){setIntent('rev');spotTest()}
+  else if(g==='up'){S.hab.n++;if(S.hab.max<S.hab.n)S.hab.max=S.hab.n;S.hab.since=today();persist();renderToday()}};
+// a short report to paste into Claude, so it can coach you in the chat
+function report(){const L=[],d14=LOG.filter(e=>age(e.d)<14);
+  L.push('HIFZ COACH REPORT '+today());
+  L.push('Learning: '+sname(S.surah)+' from ayah '+S.ayah+' · goal '+habGoal()+' new a day (ramp '+(S.hab.ramp?'+1 every '+S.hab.ramp+' days, up to '+S.hab.max:'off')+') · today '+habDone()+' · goal streak '+habStreak()+' days');
+  L.push('Last 14 days, by day:');
+  for(let i=13;i>=0;i--){const d=addDays(-i),E=d14.filter(e=>e.d===d),mn=E.filter(e=>e.k==='min').reduce((x,e)=>x+e.v,0);if(!E.length&&!HAB[d])continue;
+    const by=k=>{const m=E.filter(e=>e.k===k&&'ok' in e);return m.length?k+' '+m.filter(e=>e.ok).length+'/'+m.length:''};
+    const tv=E.filter(e=>e.k==='tune');L.push('- '+d+': '+mn+' min · new '+((HAB[d]||{}).n||0)+' · '+['recent','rev','spot','drill'].map(by).filter(Boolean).join(' · ')+(tv.length?' · tune avg '+Math.round(tv.reduce((x,e)=>x+e.v,0)/tv.length)+'%':''))}
+  const mm=d14.filter(e=>'ok' in e&&!e.ok),cnt={};mm.forEach(e=>{const k=e.s+':'+e.a;cnt[k]=(cnt[k]||0)+1});
+  L.push('Most missed ayahs (14 days): '+(Object.keys(cnt).length?Object.entries(cnt).sort((x,y)=>y[1]-x[1]).slice(0,8).map(([k,v])=>k+' x'+v).join(', '):'none'));
+  L.push('Weak words now: '+(Object.keys(WEAK).length?Object.entries(WEAK).map(([k,e])=>k+' ('+e.ok+'/3 right)').join(', '):'none'));
+  const tb=tuneBy(14).filter(x=>x.n>=2).sort((x,y)=>x.avg-y.avg);L.push('Lowest tune scores (14 days): '+(tb.length?tb.slice(0,5).map(x=>x.k+' '+Math.round(x.avg)+'%').join(', '):'no mic data'));
+  const TQ=todayQueue();L.push('Revision: '+REV.length+' parts, '+Math.round(REV.reduce((x,r)=>x+r.load,0))+' pages · due today '+TQ.q.length+(TQ.more?' (+'+TQ.more+' waiting)':'')+' · daily amount '+S.revPages+' pages');
+  L.push('Recent ayahs (last 7 days): '+(recentFor(S.surah).map(r=>S.surah+':'+r.a).join(', ')||'none'));
+  L.push('App coach says: '+coach().t);
+  return L.join('\n')}
+$('#coachCopy').onclick=async()=>{const t=report();try{await navigator.clipboard.writeText(t);$('#coachCopy').textContent='Copied. Paste it to Claude'}catch{prompt('Copy this and paste it to Claude:',t)}setTimeout(()=>$('#coachCopy').textContent='Copy my results for Claude',3000)};
+
 $('#mins').value=S.mins;$('#mins').onchange=e=>{S.mins=+e.target.value;persist()};
 $('#go').onclick=()=>{
   const deadline=Date.now()+S.mins*60000;
@@ -981,7 +1037,7 @@ $('#go').onclick=()=>{
     runRev(q,deadline);return}
   if(S.intent==='mem'&&S.tech==='recall'){S.tech='fade';renderTech()}persist();
   if(S.intent==='mem'){graduate();const rc=S.recentDone===today()?[]:recentFor(S.surah),from=S.ayah;
-    if(rc.length){start({list:rc.map(r=>r.a),deadline,plan:a=>{const r=rc.find(x=>x.a===a);return[{k:'test',a,cover:'hide',mark:true,label:'recent · learnt '+(r.age===1?'yesterday':r.age+' days ago')}]},
+    if(rc.length){start({kind:'recent',list:rc.map(r=>r.a),deadline,plan:a=>{const r=rc.find(x=>x.a===a);return[{k:'test',a,cover:'hide',mark:true,label:'recent · learnt '+(r.age===1?'yesterday':r.age+' days ago')}]},
       end:why=>{S.recentDone=today();S.ayah=from;persist();const tot=sess.right+sess.miss.length;
         $('#sum').insertAdjacentHTML('beforeend',`<br><b>Recent ayahs: ${sess.right} of ${tot} right.</b>${sess.miss.length?' The mistakes are in your weak words.':''}`);
         if(why!=='end'){showAyah(from,null);renderToday();return}
